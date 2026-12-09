@@ -178,7 +178,7 @@ sync = function(plr)
 		boostLeft = math.max(0, d.boostEnd - os.time()),
 		rate = currentRate,
 		plots = d.plots,
-		plot = d.plots[1],
+		plot = d.activePlot or d.plots[1],
 		landCost = #d.plots >= Config.MaxPlotsPerPlayer and 0 or landCost(plr),
 	})
 end
@@ -346,12 +346,14 @@ local function buildRoom(plr, guid)
 	model:SetAttribute("PieceId", guid)
 	model:SetAttribute("Level", info.lv)
 
+	local roomRotation = CFrame.Angles(0, (info.rot or 0) * math.pi / 2, 0)
+
 	local function makePart(name, size, position, color, material, transparency, canCollide)
 		local part = Instance.new("Part")
 		part.Name = name
 		part.Anchored = true
 		part.Size = size
-		part.CFrame = CFrame.new(position)
+		part.CFrame = CFrame.new(center) * roomRotation * CFrame.new(position - center)
 		part.Color = color
 		part.Material = material or Enum.Material.SmoothPlastic
 		part.Transparency = transparency or 0
@@ -582,7 +584,7 @@ local function tpTo(plr, pos)
 	end
 end
 
-Action.OnServerEvent:Connect(function(plr, act, a, b)
+Action.OnServerEvent:Connect(function(plr, act, a, b, rot)
 	local d = Data[plr]
 	if not d or typeof(act) ~= "string" then return end
 
@@ -697,7 +699,7 @@ Action.OnServerEvent:Connect(function(plr, act, a, b)
 			return toast(plr, "ทรัพยากรไม่พอ (ต้องใช้ " .. def.Cost .. ")")
 		end
 
-		local piece = { id = id, cx = cx, cz = cz, level = 0, rot = 0, lv = 1, plot = plotIdx }
+		local piece = { id = id, cx = cx, cz = cz, level = 0, rot = rot == nil and 0 or rot, lv = 1, plot = plotIdx }
 		local validDef, err = validatePlacement(plr, piece, nil)
 		if not validDef then return toast(plr, err) end
 		if countPieces(plr) >= Config.MaxPieces then
@@ -740,7 +742,7 @@ Action.OnServerEvent:Connect(function(plr, act, a, b)
 
 	elseif act == "tp" then
 		if a == "home" then
-			local i = d.plots[1]
+			local i = d.activePlot or d.plots[1]
 			if i and PlotPart[i] then
 				tpTo(plr, PlotPart[i].Position + Vector3.new(0, 0.5, 0))
 			end
@@ -754,6 +756,7 @@ Action.OnServerEvent:Connect(function(plr, act, a, b)
 	elseif act == "selectplot" then
 		local n = tonumber(a)
 		if n and table.find(d.plots, n) then
+			d.activePlot = n
 			Sync:FireClient(plr, "plotselect", n)
 		end
 	end
@@ -776,6 +779,7 @@ local function save(plr)
 		boostEnd = d.boostEnd,
 		pieces = d.pieces,
 		plots = d.plots,
+		activePlot = d.activePlot,
 	}
 
 	local ok, err
@@ -837,6 +841,7 @@ local function onJoin(plr)
 	-- this player's GetAsync was yielding, remap it to a free plot instead of
 	-- silently dropping the returning player's buildings.
 	local savedPlots = d.plots
+	local savedActivePlot = d.activePlot
 	local plotRemap = {}
 	local seenPlots = {}
 	d.plots = {}
@@ -891,6 +896,10 @@ local function onJoin(plr)
 		updateSign(freePlot)
 	end
 
+	d.activePlot = plotRemap[savedActivePlot]
+		or (table.find(d.plots, savedActivePlot) and savedActivePlot)
+		or d.plots[1]
+
 	for _, i in ipairs(d.plots) do
 		occ[plr][i] = {}
 	end
@@ -901,6 +910,11 @@ local function onJoin(plr)
 		local mappedPlot = typeof(piece) == "table" and plotRemap[piece.plot] or nil
 		if typeof(piece) == "table" and getDef(piece.id) and mappedPlot then
 			piece.plot = mappedPlot
+			if typeof(piece.rot) ~= "number" or piece.rot ~= math.floor(piece.rot) then
+				piece.rot = 0
+			else
+				piece.rot = piece.rot % 4
+			end
 			setOcc(plr, guid)
 			spawnAny(plr, guid)
 		else
