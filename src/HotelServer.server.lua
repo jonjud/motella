@@ -682,6 +682,20 @@ local function tpTo(plr, pos)
 	end
 end
 
+local function isNearPlot(plr, plotIndex)
+	local plot = PlotPart[plotIndex]
+	local character = plr.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not plot or not root or not root:IsA("BasePart") then
+		return false
+	end
+
+	local offset = root.Position - plot.Position
+	local horizontalDistance = Vector3.new(offset.X, 0, offset.Z).Magnitude
+	local plotReach = math.sqrt((plot.Size.X / 2) ^ 2 + (plot.Size.Z / 2) ^ 2) + 20
+	return horizontalDistance <= plotReach
+end
+
 Action.OnServerEvent:Connect(function(plr, act, a, b, rot, level)
 	local d = Data[plr]
 	if not d or typeof(act) ~= "string" then return end
@@ -718,6 +732,10 @@ Action.OnServerEvent:Connect(function(plr, act, a, b, rot, level)
 			end
 			if not target then
 				return toast(plr, "ไม่พบชิ้นส่วนที่ตำแหน่งนั้น")
+			end
+			local targetInfo = d.pieces[target]
+			if not targetInfo or not isNearPlot(plr, targetInfo.plot) then
+				return toast(plr, "เข้าใกล้แปลงก่อนจึงจะจัดการสิ่งปลูกสร้างได้")
 			end
 			if a == "remove" then
 				a = "piece"
@@ -789,6 +807,9 @@ Action.OnServerEvent:Connect(function(plr, act, a, b, rot, level)
 			end
 		end
 		if not plotIdx then return toast(plr, "แตะบนที่ดินของคุณเท่านั้น") end
+		if not isNearPlot(plr, plotIdx) then
+			return toast(plr, "เข้าใกล้แปลงที่ต้องการก่อสร้างก่อน")
+		end
 
 		local plot = PlotPart[plotIdx]
 		local origin = plot.Position - Vector3.new(plot.Size.X / 2, 0, plot.Size.Z / 2)
