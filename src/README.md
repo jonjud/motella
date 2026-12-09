@@ -18,3 +18,16 @@ These files are exported from the current `motella-xml.rbxlx` place for code rev
 4. Test in Studio before publishing or exporting a new `.rbxlx` file.
 
 The repository's source files and the embedded scripts in the place file are separate until they are synchronized manually. A source-only pull request does not change the playable place file by itself.
+
+## Room Geometry
+
+Room-type pieces are generated as Models containing separate anchored parts:
+
+- A walkable floor.
+- Separate back, side, and front wall segments.
+- A centered open doorway sized for a standard Roblox avatar.
+- Side window openings with non-collidable glass.
+- Basic room furniture for bedrooms and restaurants.
+- Garden pieces use a low garden floor and planter shrubs instead of enclosing walls.
+
+The room shell intentionally has no roof so players and builders can see into the interior while testing. All generated parts carry the owning piece ID and level attributes.
