@@ -5,6 +5,13 @@ local RunService = game:GetService("RunService")
 
 local plr = Players.LocalPlayer
 
+local function mk(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+
 -- Create a visible bootstrap before waiting for server-created dependencies.
 -- This prevents a missing RemoteEvent from silently leaving the player with no HUD.
 local playerGui = plr:WaitForChild("PlayerGui", 15)
@@ -76,13 +83,6 @@ local function fmt(n)
 	s = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
 	s = s:gsub("^,", "")
 	return s
-end
-
-local function mk(class, props, parent)
-	local o = Instance.new(class)
-	for k, v in pairs(props) do o[k] = v end
-	o.Parent = parent
-	return o
 end
 
 local DARK = Color3.fromRGB(40, 40, 55)
