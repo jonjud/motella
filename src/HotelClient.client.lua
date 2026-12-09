@@ -358,9 +358,9 @@ RunService.RenderStepped:Connect(function()
 		ghost.Color = Color3.fromRGB(80, 190, 220)
 	end
 	ghost.Size = Vector3.new(
-		math.max(0.2, footprintX * C - 0.4),
+		math.max(0.2, footprint.X * C - 0.4),
 		h,
-		math.max(0.2, footprintZ * C - 0.4)
+		math.max(0.2, footprint.Y * C - 0.4)
 	)
 	local top = plotPart.Position.Y + plotPart.Size.Y / 2
 	local ghostCenter = Vector3.new(
