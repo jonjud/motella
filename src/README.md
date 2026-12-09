@@ -46,3 +46,16 @@ The room shell intentionally has no roof so players and builders can see into th
 - The server receives the requested floor and applies the existing ownership, bounds, overlap, support, and maximum-floor validation.
 - The placement preview reflects each asset's configured footprint and the selected rotation.
 - Existing catalog templates are loaded from `ReplicatedStorage.Pieces`; missing templates should be checked in Studio before publishing.
+
+## Server Session Safety
+
+- Each player acquires a per-user session lease before loading their saved data.
+- The lease expires after 180 seconds and is renewed during periodic saves.
+- A server refuses to save if it no longer owns the lease, preventing an old server session from overwriting a newer session's data.
+- The lease is released after a successful leave/shutdown save; after a server crash it becomes available when the lease expires.
+- Remote actions use a token bucket (14-action burst, refilling at 8 actions per second).
+- Placement requests reject non-finite world coordinates before any grid or plot calculations.
+
+## Automated Validation
+
+GitHub Actions runs `.github/workflows/luau-syntax.yml` on pull requests and pushes to `main`. It downloads the pinned Luau 0.749 compiler, verifies the release archive SHA-256, and compiles every `src/*.lua` file. This checks syntax; Roblox Studio runtime and multiplayer behavior still require in-Studio testing.
