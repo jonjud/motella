@@ -11,8 +11,8 @@ local serverSessionId = game.JobId ~= "" and game.JobId or HttpService:GenerateG
 local C, G = Config.CellSize, Config.GridSize
 local FH = Config.FloorHeight
 local MF = Config.MaxFloors
-local PiecesLib = RS:WaitForChild("Pieces")
 
+-- Create remotes before waiting on optional catalog assets so the client can start.
 local Remotes = Instance.new("Folder")
 Remotes.Name = "Remotes"
 Remotes.Parent = RS
@@ -22,6 +22,14 @@ Action.Parent = Remotes
 local Sync = Instance.new("RemoteEvent")
 Sync.Name = "Sync"
 Sync.Parent = Remotes
+
+local PiecesLib = RS:WaitForChild("Pieces", 10)
+if not PiecesLib then
+	warn("[Motella] ReplicatedStorage.Pieces หายไป วางชิ้นส่วนแคตตาล็อกไม่ได้ (ห้องยังใช้ได้)")
+	PiecesLib = Instance.new("Folder")
+	PiecesLib.Name = "Pieces"
+	PiecesLib.Parent = RS
+end
 
 local Data = {}
 local PlotOwner = {}
@@ -134,8 +142,15 @@ local buyPlot
 local toast
 local sync
 
--- Discover plots from Workspace.LandPlots.
-for _, m in ipairs(workspace:WaitForChild("LandPlots"):GetChildren()) do
+-- Discover plots from Workspace.LandPlots without blocking server startup forever.
+local landPlots = workspace:WaitForChild("LandPlots", 15)
+if not landPlots then
+	warn("[Motella] ไม่พบ Workspace.LandPlots")
+	landPlots = Instance.new("Folder")
+	landPlots.Name = "LandPlots"
+	landPlots.Parent = workspace
+end
+for _, m in ipairs(landPlots:GetChildren()) do
 	local idx = tonumber(string.match(m.Name, "^Plot(%d+)$"))
 	if idx and m:FindFirstChild("Ground") then
 		table.insert(plotIndices, idx)
@@ -144,7 +159,7 @@ end
 
 table.sort(plotIndices)
 for _, i in ipairs(plotIndices) do
-	local m = workspace.LandPlots["Plot" .. i]
+	local m = landPlots["Plot" .. i]
 	PlotPart[i] = m:FindFirstChild("Ground")
 	local board = m:FindFirstChild("SignBoard")
 	local sg = board and board:FindFirstChildOfClass("SurfaceGui")
@@ -389,9 +404,12 @@ local function spawnPiece(plr, guid)
 	if not info then return end
 	local def = getDef(info.id)
 	if not def then return end
-	local category = PiecesLib:FindFirstChild(def.Category)
+	local category = def.Category and PiecesLib:FindFirstChild(def.Category)
 	local template = category and category:FindFirstChild(info.id)
-	if not template then return end
+	if not template then
+		warn("[Motella] ไม่มี template: " .. tostring(def.Category) .. "." .. tostring(info.id))
+		return
+	end
 
 	local old = pieceParts[plr][guid]
 	if old then old:Destroy() end
@@ -812,6 +830,12 @@ Action.OnServerEvent:Connect(function(plr, act, a, b, rot, level)
 		local id = a
 		local def = getDef(id)
 		if not def then return end
+		if not Config.Rooms[id] then
+			local cat = def.Category and PiecesLib:FindFirstChild(def.Category)
+			if not (cat and cat:FindFirstChild(id)) then
+				return toast(plr, "ชิ้นส่วนนี้ยังไม่มีโมเดลในเกม")
+			end
+		end
 
 		local plotIdx
 		for _, i in ipairs(d.plots) do
