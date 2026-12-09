@@ -38,3 +38,11 @@ The room shell intentionally has no roof so players and builders can see into th
 - Returning players keep their selected plot after rejoining. If a saved plot has been claimed during a delayed data load, the plot restoration logic remaps the player's saved buildings to the replacement plot.
 - Players can rotate new room and asset placements in 90-degree steps with the `R` key or the on-screen rotate button.
 - Rotation is validated on the server and persisted with each placed piece.
+
+## Multi-floor Building and Asset Palette
+
+- Select any room or catalog piece from the bottom scrolling palette.
+- Use the on-screen floor button to cycle through floors; desktop users can use Page Up and Page Down.
+- The server receives the requested floor and applies the existing ownership, bounds, overlap, support, and maximum-floor validation.
+- The placement preview reflects each asset's configured footprint and the selected rotation.
+- Existing catalog templates are loaded from `ReplicatedStorage.Pieces`; missing templates should be checked in Studio before publishing.
