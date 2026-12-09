@@ -330,25 +330,239 @@ local function buildRoom(plr, guid)
 
 	local plot = PlotPart[info.plot]
 	if not plot then return end
+
 	local top = plot.Position.Y + plot.Size.Y / 2
 	local origin = plot.Position - Vector3.new(plot.Size.X / 2, 0, plot.Size.Z / 2)
-	local height = def.Height or 4
-
-	local part = Instance.new("Part")
-	part.Name = info.id
-	part.Anchored = true
-	part.Size = Vector3.new(C - 0.4, height, C - 0.4)
-	part.CFrame = CFrame.new(
+	local roomSize = C - 0.4
+	local floorY = top + info.level * FH
+	local center = Vector3.new(
 		origin.X + (info.cx + 0.5) * C,
-		top + info.level * FH + height / 2,
+		floorY,
 		origin.Z + (info.cz + 0.5) * C
 	)
-	part.Color = def.Color or Color3.fromRGB(200, 200, 200)
-	part.Material = Enum.Material.SmoothPlastic
-	part:SetAttribute("PieceId", guid)
-	part:SetAttribute("Level", info.lv)
-	part.Parent = PieceFolder[info.plot]
-	pieceParts[plr][guid] = part
+
+	local model = Instance.new("Model")
+	model.Name = info.id
+	model:SetAttribute("PieceId", guid)
+	model:SetAttribute("Level", info.lv)
+
+	local function makePart(name, size, position, color, material, transparency, canCollide)
+		local part = Instance.new("Part")
+		part.Name = name
+		part.Anchored = true
+		part.Size = size
+		part.CFrame = CFrame.new(position)
+		part.Color = color
+		part.Material = material or Enum.Material.SmoothPlastic
+		part.Transparency = transparency or 0
+		part.CanCollide = canCollide ~= false
+		part:SetAttribute("PieceId", guid)
+		part:SetAttribute("Level", info.lv)
+		part.Parent = model
+		return part
+	end
+
+	local floorThickness = 0.2
+	local floorColor = info.id == "garden"
+		and Color3.fromRGB(105, 155, 85)
+		or Color3.fromRGB(190, 180, 155)
+	local floorMaterial = info.id == "garden" and Enum.Material.Grass or Enum.Material.Wood
+	local floor = makePart(
+		"Floor",
+		Vector3.new(roomSize, floorThickness, roomSize),
+		center + Vector3.new(0, floorThickness / 2, 0),
+		floorColor,
+		floorMaterial
+	)
+	model.PrimaryPart = floor
+
+	if info.id == "garden" then
+		for index = 1, 3 do
+			local offsetX = (index - 2) * 1.05
+			local planter = makePart(
+				"Planter",
+				Vector3.new(0.62, 0.3, 0.62),
+				center + Vector3.new(offsetX, 0.35, -0.2),
+				Color3.fromRGB(105, 75, 52),
+				Enum.Material.Wood
+			)
+			local shrub = makePart(
+				"Shrub",
+				Vector3.new(0.7, 0.75, 0.7),
+				center + Vector3.new(offsetX, 0.82, -0.2),
+				Color3.fromRGB(65, 135, 65),
+				Enum.Material.Grass
+			)
+			shrub.Shape = Enum.PartType.Ball
+		end
+		model.Parent = PieceFolder[info.plot]
+		pieceParts[plr][guid] = model
+		return
+	end
+
+	-- Rooms are built as a floor and separate walls, leaving a real doorway
+	-- and side windows so players can walk inside and see the interior.
+	local wallThickness = 0.18
+	local wallHeight = math.max((def.Height or 4) - floorThickness, 5.5)
+	local wallBaseY = floorY + floorThickness
+	local wallCenterY = wallBaseY + wallHeight / 2
+	local wallColor = Color3.fromRGB(235, 228, 210)
+	local trimColor = Color3.fromRGB(95, 62, 42)
+	local accentColor = def.Color or Color3.fromRGB(200, 200, 200)
+	local half = roomSize / 2
+
+	-- Back wall.
+	makePart(
+		"BackWall",
+		Vector3.new(roomSize, wallHeight, wallThickness),
+		Vector3.new(center.X, wallCenterY, center.Z - half + wallThickness / 2),
+		wallColor
+	)
+
+	-- Side walls are split around a glass window opening.
+	local windowWidth = 1.05
+	local windowHeight = math.min(1.15, wallHeight - 2.0)
+	local windowSill = 1.25
+	local windowCenterZ = center.Z - 0.15
+	local segmentLength = (roomSize - windowWidth) / 2
+	local upperHeight = wallHeight - windowSill - windowHeight
+
+	for _, side in ipairs({ -1, 1 }) do
+		local wallX = center.X + side * (half - wallThickness / 2)
+		for _, direction in ipairs({ -1, 1 }) do
+			makePart(
+				"SideWall",
+				Vector3.new(wallThickness, wallHeight, segmentLength),
+				Vector3.new(wallX, wallCenterY, windowCenterZ + direction * (windowWidth / 2 + segmentLength / 2)),
+				wallColor
+			)
+		end
+
+		makePart(
+			"WindowLowerWall",
+			Vector3.new(wallThickness, windowSill, windowWidth),
+			Vector3.new(wallX, wallBaseY + windowSill / 2, windowCenterZ),
+			wallColor
+		)
+		makePart(
+			"WindowUpperWall",
+			Vector3.new(wallThickness, upperHeight, windowWidth),
+			Vector3.new(wallX, wallBaseY + windowSill + windowHeight + upperHeight / 2, windowCenterZ),
+			wallColor
+		)
+
+		local glassX = center.X + side * (half - wallThickness / 2)
+		makePart(
+			"WindowGlass",
+			Vector3.new(0.06, windowHeight, windowWidth),
+			Vector3.new(glassX, wallBaseY + windowSill + windowHeight / 2, windowCenterZ),
+			Color3.fromRGB(145, 205, 225),
+			Enum.Material.Glass,
+			0.35,
+			false
+		)
+	end
+
+	-- Front wall with a centered, unobstructed doorway.
+	local doorWidth = 2.2
+	local doorHeight = math.min(5.2, wallHeight - 0.25)
+	local frontZ = center.Z + half - wallThickness / 2
+	local frontSegmentWidth = (roomSize - doorWidth) / 2
+	for _, side in ipairs({ -1, 1 }) do
+		makePart(
+			"FrontWall",
+			Vector3.new(frontSegmentWidth, wallHeight, wallThickness),
+			Vector3.new(
+				center.X + side * (doorWidth / 2 + frontSegmentWidth / 2),
+				wallCenterY,
+				frontZ
+			),
+			wallColor
+		)
+		makePart(
+			"DoorFrame",
+			Vector3.new(0.12, doorHeight, wallThickness + 0.08),
+			Vector3.new(center.X + side * (doorWidth / 2), wallBaseY + doorHeight / 2, frontZ),
+			trimColor,
+			Enum.Material.Wood
+		)
+	end
+
+	local lintelHeight = wallHeight - doorHeight
+	makePart(
+		"DoorLintel",
+		Vector3.new(doorWidth, lintelHeight, wallThickness),
+		Vector3.new(center.X, wallBaseY + doorHeight + lintelHeight / 2, frontZ),
+		accentColor
+	)
+
+	-- Simple furnishings make the interior readable at a glance.
+	if info.id == "restaurant" then
+		local tableZ = center.Z - 0.2
+		local tableTopY = floorY + 0.82
+		makePart(
+			"DiningTable",
+			Vector3.new(1.45, 0.14, 1.0),
+			Vector3.new(center.X, tableTopY, tableZ),
+			Color3.fromRGB(125, 82, 52),
+			Enum.Material.Wood
+		)
+		for _, xSide in ipairs({ -0.52, 0.52 }) do
+			for _, zSide in ipairs({ -0.32, 0.32 }) do
+				makePart(
+					"TableLeg",
+					Vector3.new(0.1, 0.72, 0.1),
+					Vector3.new(center.X + xSide, floorY + 0.36, tableZ + zSide),
+					trimColor,
+					Enum.Material.Wood
+				)
+			end
+		end
+		for _, zSide in ipairs({ -1.05, 0.72 }) do
+			makePart(
+					"DiningSeat",
+					Vector3.new(0.65, 0.15, 0.55),
+					Vector3.new(center.X, floorY + 0.48, center.Z + zSide),
+					Color3.fromRGB(170, 125, 80),
+					Enum.Material.Wood
+				)
+		end
+	else
+		local bedWidth = (info.id == "double" or info.id == "suite") and 1.85 or 1.4
+		local bedZ = center.Z - 0.38
+		makePart(
+			"BedBase",
+			Vector3.new(bedWidth, 0.3, 2.0),
+			Vector3.new(center.X, floorY + 0.35, bedZ),
+			Color3.fromRGB(105, 72, 48),
+			Enum.Material.Wood
+		)
+		makePart(
+			"Mattress",
+			Vector3.new(bedWidth - 0.08, 0.18, 1.92),
+			Vector3.new(center.X, floorY + 0.59, bedZ),
+			Color3.fromRGB(238, 235, 225),
+			Enum.Material.Fabric
+		)
+		makePart(
+			"Headboard",
+			Vector3.new(bedWidth, 0.72, 0.12),
+			Vector3.new(center.X, floorY + 0.71, center.Z - half + wallThickness + 0.1),
+			trimColor,
+			Enum.Material.Wood
+		)
+		local nightstandX = center.X + bedWidth / 2 + 0.25
+		makePart(
+			"Nightstand",
+			Vector3.new(0.42, 0.48, 0.42),
+			Vector3.new(nightstandX, floorY + 0.34, bedZ - 0.45),
+			trimColor,
+			Enum.Material.Wood
+		)
+	end
+
+	model.Parent = PieceFolder[info.plot]
+	pieceParts[plr][guid] = model
 end
 
 local function spawnAny(plr, guid)
