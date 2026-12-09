@@ -403,7 +403,7 @@ local function buildRoom(plr, guid)
 	-- Rooms are built as a floor and separate walls, leaving a real doorway
 	-- and side windows so players can walk inside and see the interior.
 	local wallThickness = 0.18
-	local wallHeight = math.max((def.Height or 4) - floorThickness, 3.5)
+	local wallHeight = math.max((def.Height or 4) - floorThickness, 5.5)
 	local wallBaseY = floorY + floorThickness
 	local wallCenterY = wallBaseY + wallHeight / 2
 	local wallColor = Color3.fromRGB(235, 228, 210)
@@ -464,8 +464,8 @@ local function buildRoom(plr, guid)
 	end
 
 	-- Front wall with a centered, unobstructed doorway.
-	local doorWidth = 1.3
-	local doorHeight = math.min(3.4, wallHeight - 0.25)
+	local doorWidth = 2.2
+	local doorHeight = math.min(5.2, wallHeight - 0.25)
 	local frontZ = center.Z + half - wallThickness / 2
 	local frontSegmentWidth = (roomSize - doorWidth) / 2
 	for _, side in ipairs({ -1, 1 }) do
