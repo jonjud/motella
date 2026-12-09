@@ -348,6 +348,9 @@ RunService.RenderStepped:Connect(function()
 		footprintX, footprintZ = footprintZ, footprintX
 	end
 	local h = def and def.Height or 0.4
+	if Config.Rooms[mode] and mode ~= "garden" then
+		h = math.max(h, 5.7)
+	end
 	if def and def.Color then
 		ghost.Color = def.Color
 	elseif mode == "upgrade" then
