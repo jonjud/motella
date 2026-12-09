@@ -4,10 +4,62 @@ local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 
 local plr = Players.LocalPlayer
-local Config = require(RS:WaitForChild("Config"))
-local Remotes = RS:WaitForChild("Remotes")
-local Action = Remotes:WaitForChild("Action")
-local Sync = Remotes:WaitForChild("Sync")
+
+-- Create a visible bootstrap before waiting for server-created dependencies.
+-- This prevents a missing RemoteEvent from silently leaving the player with no HUD.
+local playerGui = plr:WaitForChild("PlayerGui", 15)
+if not playerGui then
+	warn("[Motella UI] PlayerGui did not become available")
+	return
+end
+
+local gui = mk("ScreenGui", {
+	Name = "HotelUI",
+	ResetOnSpawn = false,
+	Enabled = true,
+	IgnoreGuiInset = true,
+	DisplayOrder = 1000,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, playerGui)
+local bootLabel = mk("TextLabel", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(360, 64),
+	BackgroundColor3 = Color3.fromRGB(25, 25, 35),
+	TextColor3 = Color3.new(1, 1, 1),
+	TextSize = 18,
+	TextWrapped = true,
+	Text = "กำลังโหลด Motella UI...",
+}, gui)
+
+local function bootFailure(message)
+	warn("[Motella UI] " .. message)
+	bootLabel.Text = "Motella UI โหลดไม่สำเร็จ\n" .. message
+	bootLabel.BackgroundColor3 = Color3.fromRGB(120, 35, 35)
+end
+
+local configOk, Config = pcall(function()
+	local module = RS:WaitForChild("Config", 15)
+	if not module then error("ไม่พบ ReplicatedStorage.Config") end
+	return require(module)
+end)
+if not configOk then
+	bootFailure("Config: " .. tostring(Config))
+	return
+end
+
+local Remotes = RS:WaitForChild("Remotes", 15)
+if not Remotes then
+	bootFailure("ไม่พบ ReplicatedStorage.Remotes — ตรวจสอบ HotelServer")
+	return
+end
+local Action = Remotes:WaitForChild("Action", 10)
+local Sync = Remotes:WaitForChild("Sync", 10)
+if not Action or not Sync then
+	bootFailure("ไม่พบ RemoteEvent Action/Sync — ตรวจสอบ HotelServer")
+	return
+end
+bootLabel:Destroy()
 
 local GOLD = Config.GoldIcon or "💰"
 local C, G = Config.CellSize, Config.GridSize
@@ -46,8 +98,6 @@ local function button(parent, text, size, pos, cb)
 	if cb then b.Activated:Connect(cb) end
 	return b
 end
-
-local gui = mk("ScreenGui", { Name = "HotelUI", ResetOnSpawn = false }, plr:WaitForChild("PlayerGui"))
 
 local info = mk("TextLabel", {
 	AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8),
