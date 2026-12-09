@@ -584,7 +584,7 @@ local function tpTo(plr, pos)
 	end
 end
 
-Action.OnServerEvent:Connect(function(plr, act, a, b, rot)
+Action.OnServerEvent:Connect(function(plr, act, a, b, rot, level)
 	local d = Data[plr]
 	if not d or typeof(act) ~= "string" then return end
 
@@ -699,7 +699,7 @@ Action.OnServerEvent:Connect(function(plr, act, a, b, rot)
 			return toast(plr, "ทรัพยากรไม่พอ (ต้องใช้ " .. def.Cost .. ")")
 		end
 
-		local piece = { id = id, cx = cx, cz = cz, level = 0, rot = rot == nil and 0 or rot, lv = 1, plot = plotIdx }
+		local piece = { id = id, cx = cx, cz = cz, level = level == nil and 0 or level, rot = rot == nil and 0 or rot, lv = 1, plot = plotIdx }
 		local validDef, err = validatePlacement(plr, piece, nil)
 		if not validDef then return toast(plr, err) end
 		if countPieces(plr) >= Config.MaxPieces then
