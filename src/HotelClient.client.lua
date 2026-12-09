@@ -231,6 +231,16 @@ button(shop, "🚀 บูสต์รายได้ x2 (10 นาที)\n" .. 
 		Action:FireServer("buy", "boost")
 	end)
 
+-- Keep the shop and exchange panels reachable from the main HUD.
+button(gui, "🛒 ร้านค้า", UDim2.fromOffset(112, 36), UDim2.new(0, 10, 0, 10), function()
+	panels.shop.Visible = true
+	panels.exchange.Visible = false
+end)
+button(gui, "💱 แลกเพชร", UDim2.fromOffset(112, 36), UDim2.new(0, 10, 0, 52), function()
+	panels.exchange.Visible = true
+	panels.shop.Visible = false
+end)
+
 local function refreshPanels()
 	rateLabel.Text = "1 💎 = " .. fmt(state.rate) .. " " .. GOLD
 	if state.staff >= Config.MaxStaff then
