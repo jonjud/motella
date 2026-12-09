@@ -696,6 +696,26 @@ local function isNearPlot(plr, plotIndex)
 	return horizontalDistance <= plotReach
 end
 
+local function isNearPiece(plr, guid)
+	local model = pieceParts[plr] and pieceParts[plr][guid]
+	local character = plr.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not model or not root or not root:IsA("BasePart") then
+		return false
+	end
+
+	local targetPosition
+	if model:IsA("BasePart") then
+		targetPosition = model.Position
+	elseif model:IsA("Model") then
+		targetPosition = model:GetPivot().Position
+	else
+		return false
+	end
+
+	return (root.Position - targetPosition).Magnitude <= 32
+end
+
 Action.OnServerEvent:Connect(function(plr, act, a, b, rot, level)
 	local d = Data[plr]
 	if not d or typeof(act) ~= "string" then return end
@@ -734,8 +754,8 @@ Action.OnServerEvent:Connect(function(plr, act, a, b, rot, level)
 				return toast(plr, "ไม่พบชิ้นส่วนที่ตำแหน่งนั้น")
 			end
 			local targetInfo = d.pieces[target]
-			if not targetInfo or not isNearPlot(plr, targetInfo.plot) then
-				return toast(plr, "เข้าใกล้แปลงก่อนจึงจะจัดการสิ่งปลูกสร้างได้")
+			if not targetInfo or not isNearPlot(plr, targetInfo.plot) or not isNearPiece(plr, target) then
+				return toast(plr, "เข้าใกล้สิ่งปลูกสร้างก่อนจึงจะจัดการได้")
 			end
 			if a == "remove" then
 				a = "piece"
