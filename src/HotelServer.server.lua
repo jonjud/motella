@@ -1,0 +1,777 @@
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local DSS = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+local Config = require(RS:WaitForChild("Config"))
+
+local store = DSS:GetDataStore("HotelStarter_v2")
+local C, G = Config.CellSize, Config.GridSize
+local FH = Config.FloorHeight
+local MF = Config.MaxFloors
+local PiecesLib = RS:WaitForChild("Pieces")
+
+local Remotes = Instance.new("Folder")
+Remotes.Name = "Remotes"
+Remotes.Parent = RS
+local Action = Instance.new("RemoteEvent")
+Action.Name = "Action"
+Action.Parent = Remotes
+local Sync = Instance.new("RemoteEvent")
+Sync.Name = "Sync"
+Sync.Parent = Remotes
+
+local Data = {}
+local PlotOwner = {}
+local PlotPart = {}
+local PlotSign = {}
+local PlotPrompt = {}
+local PieceFolder = {}
+local pieceParts = {}
+local occ = {}
+local currentRate = Config.RateStart
+local plotIndices = {}
+local saveBusy = {}
+
+local buyPlot
+local toast
+local sync
+
+-- Discover plots from Workspace.LandPlots.
+for _, m in ipairs(workspace:WaitForChild("LandPlots"):GetChildren()) do
+	local idx = tonumber(string.match(m.Name, "^Plot(%d+)$"))
+	if idx and m:FindFirstChild("Ground") then
+		table.insert(plotIndices, idx)
+	end
+end
+
+table.sort(plotIndices)
+for _, i in ipairs(plotIndices) do
+	local m = workspace.LandPlots["Plot" .. i]
+	PlotPart[i] = m:FindFirstChild("Ground")
+	local board = m:FindFirstChild("SignBoard")
+	local sg = board and board:FindFirstChildOfClass("SurfaceGui")
+	PlotSign[i] = sg and sg:FindFirstChildOfClass("TextLabel") or nil
+
+	local rf = Instance.new("Folder")
+	rf.Name = "PlotPieces"
+	rf.Parent = m
+	PieceFolder[i] = rf
+
+	if board then
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "BuyPrompt"
+		prompt.ActionText = "ซื้อที่ดิน"
+		prompt.ObjectText = "Plot " .. i
+		prompt.HoldDuration = 0.5
+		prompt.MaxActivationDistance = 24
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = board
+		PlotPrompt[i] = prompt
+		prompt.Triggered:Connect(function(plr)
+			buyPlot(plr, i)
+		end)
+	end
+end
+
+local function getDef(id)
+	local r = Config.Rooms[id]
+	if r then
+		return {
+			Name = r.Name,
+			Cost = r.Cost,
+			Currency = r.Currency or "gold",
+			Income = r.Income or 0,
+			Upgrade = r.Upgrade,
+			Height = r.Height or 4,
+			Color = r.Color,
+			Footprint = Vector2.new(1, 1),
+			IsSupport = true,
+		}
+	end
+	return Config.Pieces[id]
+end
+
+local function updateSign(i)
+	local owner = PlotOwner[i]
+	if PlotSign[i] then
+		PlotSign[i].Text = owner
+			and ("Plot " .. i .. " — " .. owner.DisplayName)
+			or ("Plot " .. i .. " — ว่าง")
+	end
+	if PlotPrompt[i] then
+		PlotPrompt[i].Enabled = not owner
+	end
+end
+
+for _, i in ipairs(plotIndices) do
+	updateSign(i)
+end
+
+local function landCost(plr)
+	return math.floor(Config.LandBaseCost * Config.LandCostMult ^ #Data[plr].plots)
+end
+
+buyPlot = function(plr, i)
+	local d = Data[plr]
+	if not d or not PlotPart[i] then return end
+	if PlotOwner[i] and PlotOwner[i] ~= plr then return end
+	if PlotOwner[i] == plr then return end
+	if table.find(d.plots, i) then return end
+	if #d.plots >= Config.MaxPlotsPerPlayer then
+		return toast(plr, "ถือครองที่ดินสูงสุดแล้ว (" .. Config.MaxPlotsPerPlayer .. " แปลง)")
+	end
+
+	local cost = landCost(plr)
+	if d.gold < cost then
+		return toast(plr, "ทองไม่พอ (ต้องใช้ " .. cost .. ")")
+	end
+
+	d.gold -= cost
+	PlotOwner[i] = plr
+	table.insert(d.plots, i)
+	occ[plr][i] = occ[plr][i] or {}
+	updateSign(i)
+	toast(plr, "ซื้อที่ดิน Plot " .. i .. " สำเร็จ!")
+	sync(plr)
+end
+
+local function starInfo(count)
+	local stars, mult = 0, 1
+	for i, s in ipairs(Config.Stars) do
+		if count >= s.need then
+			stars = i
+			mult = s.mult
+		end
+	end
+	return stars, mult
+end
+
+local function calcIncome(plr)
+	local d = Data[plr]
+	local total, count, pieceCount = 0, 0, 0
+	for _, p in pairs(d.pieces) do
+		pieceCount += 1
+		local def = getDef(p.id)
+		if def and def.Income > 0 then
+			count += 1
+			total += def.Income * (1 + 0.5 * (p.lv - 1))
+		end
+	end
+	local stars, mult = starInfo(count)
+	total *= mult * (1 + Config.StaffBonus * d.staff)
+	if d.boostEnd > os.time() then total *= 2 end
+	return total, stars, count, pieceCount
+end
+
+sync = function(plr)
+	local d = Data[plr]
+	if not d then return end
+	local inc, stars, count, pieceCount = calcIncome(plr)
+	Sync:FireClient(plr, "state", {
+		gold = math.floor(d.gold),
+		gems = d.gems,
+		income = inc,
+		stars = stars,
+		rooms = count,
+		pieces = pieceCount,
+		staff = d.staff,
+		boostLeft = math.max(0, d.boostEnd - os.time()),
+		rate = currentRate,
+		plots = d.plots,
+		plot = d.plots[1],
+		landCost = #d.plots >= Config.MaxPlotsPerPlayer and 0 or landCost(plr),
+	})
+end
+
+toast = function(plr, msg)
+	Sync:FireClient(plr, "msg", msg)
+end
+
+local function rotFootprint(fp, rot)
+	if rot % 2 == 0 then return fp.X, fp.Y end
+	return fp.Y, fp.X
+end
+
+local function footprintCells(p, def)
+	local w, depth = rotFootprint(def.Footprint, p.rot)
+	local cells = {}
+	for dx = 0, w - 1 do
+		for dz = 0, depth - 1 do
+			table.insert(cells, (p.cx + dx) .. "," .. (p.cz + dz) .. "," .. p.level)
+		end
+	end
+	return cells
+end
+
+local function clearOcc(plr, guid)
+	local p = Data[plr].pieces[guid]
+	if not p then return end
+	local map = occ[plr][p.plot]
+	if not map then return end
+	local def = getDef(p.id)
+	if not def then return end
+	for _, key in ipairs(footprintCells(p, def)) do
+		if map[key] == guid then map[key] = nil end
+	end
+end
+
+local function setOcc(plr, guid)
+	local p = Data[plr].pieces[guid]
+	if not p then return end
+	local map = occ[plr][p.plot]
+	if not map then return end
+	local def = getDef(p.id)
+	if not def then return end
+	for _, key in ipairs(footprintCells(p, def)) do
+		map[key] = guid
+	end
+end
+
+local function validatePlacement(plr, p, ignoreGuid)
+	local d = Data[plr]
+	local def = getDef(p.id)
+	if not def then return nil, "ไม่มีชิ้นส่วนนี้" end
+	if not table.find(d.plots, p.plot) then return nil, "คุณไม่ได้เป็นเจ้าของที่ดินนี้" end
+	if typeof(p.rot) ~= "number" or p.rot ~= math.floor(p.rot) or p.rot < 0 or p.rot > 3 then
+		return nil, "มุมหมุนไม่ถูกต้อง"
+	end
+	if typeof(p.cx) ~= "number" or typeof(p.cz) ~= "number" or typeof(p.level) ~= "number"
+		or p.cx ~= math.floor(p.cx) or p.cz ~= math.floor(p.cz) or p.level ~= math.floor(p.level) then
+		return nil, "ตำแหน่งไม่ถูกต้อง"
+	end
+	if p.level < 0 or p.level >= MF then return nil, "ชั้นไม่ถูกต้อง" end
+
+	local w, depth = rotFootprint(def.Footprint, p.rot)
+	if p.cx < 0 or p.cz < 0 or p.cx + w > G or p.cz + depth > G then
+		return nil, "ออกนอกแปลง"
+	end
+
+	local map = occ[plr][p.plot]
+	if map then
+		for _, key in ipairs(footprintCells(p, def)) do
+			local guid = map[key]
+			if guid and guid ~= ignoreGuid then
+				return nil, "ทับชิ้นส่วนอื่น"
+			end
+		end
+
+		if p.level > 0 then
+			local supported = false
+			for dx = 0, w - 1 do
+				for dz = 0, depth - 1 do
+					local below = map[(p.cx + dx) .. "," .. (p.cz + dz) .. "," .. (p.level - 1)]
+					if below and d.pieces[below] then
+						local belowDef = getDef(d.pieces[below].id)
+						if belowDef and belowDef.IsSupport then
+							supported = true
+							break
+						end
+					end
+				end
+				if supported then break end
+			end
+			if not supported then
+				return nil, "ต้องวางบนชิ้นส่วนรองรับ (พื้น/ห้อง/ทางเดิน) ก่อน"
+			end
+		end
+	end
+
+	return def
+end
+
+local function countPieces(plr)
+	local n = 0
+	for _ in pairs(Data[plr].pieces) do n += 1 end
+	return n
+end
+
+local function spawnPiece(plr, guid)
+	local d = Data[plr]
+	local info = d.pieces[guid]
+	if not info then return end
+	local def = getDef(info.id)
+	if not def then return end
+	local category = PiecesLib:FindFirstChild(def.Category)
+	local template = category and category:FindFirstChild(info.id)
+	if not template then return end
+
+	local old = pieceParts[plr][guid]
+	if old then old:Destroy() end
+
+	local plot = PlotPart[info.plot]
+	if not plot then return end
+	local top = plot.Position.Y + plot.Size.Y / 2
+	local origin = plot.Position - Vector3.new(plot.Size.X / 2, 0, plot.Size.Z / 2)
+	local w, depth = rotFootprint(def.Footprint, info.rot)
+	local worldPos = Vector3.new(
+		origin.X + (info.cx + w / 2) * C,
+		top + info.level * FH,
+		origin.Z + (info.cz + depth / 2) * C
+	)
+
+	local model = template:Clone()
+	model.Name = info.id
+	model:SetAttribute("PieceId", guid)
+	model:SetAttribute("Level", info.lv)
+	model:PivotTo(CFrame.new(worldPos) * CFrame.Angles(0, info.rot * math.pi / 2, 0))
+	model.Parent = PieceFolder[info.plot]
+	pieceParts[plr][guid] = model
+end
+
+local function buildRoom(plr, guid)
+	local d = Data[plr]
+	local info = d.pieces[guid]
+	if not info then return end
+	local def = getDef(info.id)
+	if not def then return end
+
+	local old = pieceParts[plr][guid]
+	if old then old:Destroy() end
+
+	local plot = PlotPart[info.plot]
+	if not plot then return end
+	local top = plot.Position.Y + plot.Size.Y / 2
+	local origin = plot.Position - Vector3.new(plot.Size.X / 2, 0, plot.Size.Z / 2)
+	local height = def.Height or 4
+
+	local part = Instance.new("Part")
+	part.Name = info.id
+	part.Anchored = true
+	part.Size = Vector3.new(C - 0.4, height, C - 0.4)
+	part.CFrame = CFrame.new(
+		origin.X + (info.cx + 0.5) * C,
+		top + info.level * FH + height / 2,
+		origin.Z + (info.cz + 0.5) * C
+	)
+	part.Color = def.Color or Color3.fromRGB(200, 200, 200)
+	part.Material = Enum.Material.SmoothPlastic
+	part:SetAttribute("PieceId", guid)
+	part:SetAttribute("Level", info.lv)
+	part.Parent = PieceFolder[info.plot]
+	pieceParts[plr][guid] = part
+end
+
+local function spawnAny(plr, guid)
+	local info = Data[plr].pieces[guid]
+	if not info then return end
+	if Config.Rooms[info.id] then
+		buildRoom(plr, guid)
+	else
+		spawnPiece(plr, guid)
+	end
+end
+
+local function tpTo(plr, pos)
+	local char = plr.Character
+	if char then
+		char:PivotTo(CFrame.new(pos + Vector3.new(0, 6, 0)))
+	end
+end
+
+Action.OnServerEvent:Connect(function(plr, act, a, b)
+	local d = Data[plr]
+	if not d or typeof(act) ~= "string" then return end
+
+	if act == "tap" then
+		if typeof(a) ~= "string" or typeof(b) ~= "Vector3" then return end
+		local pos = b
+
+		if a == "upgrade" or a == "remove" then
+			local target
+			for guid, model in pairs(pieceParts[plr]) do
+				if model:IsA("BasePart") then
+					if (model.Position - pos).Magnitude < C then
+						target = guid
+						break
+					end
+				elseif model:IsA("Model") and model.PrimaryPart then
+					if (model.PrimaryPart.Position - pos).Magnitude < C then
+						target = guid
+						break
+					end
+				end
+				if not target then
+					for _, part in ipairs(model:GetDescendants()) do
+						if part:IsA("BasePart") and (part.Position - pos).Magnitude < C then
+							target = guid
+							break
+						end
+					end
+				end
+				if target then break end
+			end
+			if not target then
+				return toast(plr, "ไม่พบชิ้นส่วนที่ตำแหน่งนั้น")
+			end
+			if a == "remove" then
+				a = "piece"
+				b = { action = "remove", guid = target }
+			else
+				a = "piece"
+				b = { action = "upgrade", guid = target }
+			end
+		end
+
+		if a == "piece" and typeof(b) == "table" then
+			local action = b.action
+			if action == "remove" then
+				local guid = b.guid
+				local info = typeof(guid) == "string" and d.pieces[guid] or nil
+				if not info then return end
+				local def = getDef(info.id)
+				local refund = def and math.floor(def.Cost * Config.RefundRate) or 0
+				if def and def.Currency == "gems" then
+					d.gems += refund
+				else
+					d.gold += refund
+				end
+				clearOcc(plr, guid)
+				d.pieces[guid] = nil
+				if pieceParts[plr][guid] then
+					pieceParts[plr][guid]:Destroy()
+					pieceParts[plr][guid] = nil
+				end
+				toast(plr, "รื้อชิ้นส่วนแล้ว คืน " .. math.floor(Config.RefundRate * 100) .. "%")
+				sync(plr)
+				return
+			elseif action == "upgrade" then
+				local guid = b.guid
+				local info = typeof(guid) == "string" and d.pieces[guid] or nil
+				if not info then return end
+				local def = getDef(info.id)
+				if not def then return end
+				local maxLv = def.MaxLevel or Config.MaxLevel
+				if info.lv >= maxLv then return toast(plr, "ระดับสูงสุดแล้ว") end
+				local cost = math.floor((def.Upgrade or 0) * Config.UpgradeMult ^ (info.lv - 1))
+				if not cost or d.gold < cost then
+					return toast(plr, "ทองไม่พอ (ต้องใช้ " .. tostring(cost) .. ")")
+				end
+				d.gold -= cost
+				info.lv += 1
+				spawnAny(plr, guid)
+				sync(plr)
+				return
+			end
+		end
+
+		if typeof(b) ~= "Vector3" then return end
+		local id = a
+		local def = getDef(id)
+		if not def then return end
+
+		local plotIdx
+		for _, i in ipairs(d.plots) do
+			local plot = PlotPart[i]
+			local origin = plot.Position - Vector3.new(plot.Size.X / 2, 0, plot.Size.Z / 2)
+			local rel = pos - origin
+			local cx, cz = math.floor(rel.X / C), math.floor(rel.Z / C)
+			if cx >= 0 and cz >= 0 and cx < G and cz < G then
+				if math.abs(pos.Y - (plot.Position.Y + plot.Size.Y / 2)) < FH then
+					plotIdx = i
+					break
+				end
+			end
+		end
+		if not plotIdx then return toast(plr, "แตะบนที่ดินของคุณเท่านั้น") end
+
+		local plot = PlotPart[plotIdx]
+		local origin = plot.Position - Vector3.new(plot.Size.X / 2, 0, plot.Size.Z / 2)
+		local rel = pos - origin
+		local cx, cz = math.floor(rel.X / C), math.floor(rel.Z / C)
+		local currency = def.Currency == "gems" and "gems" or "gold"
+		if d[currency] < def.Cost then
+			return toast(plr, "ทรัพยากรไม่พอ (ต้องใช้ " .. def.Cost .. ")")
+		end
+
+		local piece = { id = id, cx = cx, cz = cz, level = 0, rot = 0, lv = 1, plot = plotIdx }
+		local validDef, err = validatePlacement(plr, piece, nil)
+		if not validDef then return toast(plr, err) end
+		if countPieces(plr) >= Config.MaxPieces then
+			return toast(plr, "ชิ้นส่วนเต็มแปลงแล้ว (สูงสุด " .. Config.MaxPieces .. ")")
+		end
+
+		d[currency] -= def.Cost
+		local guid = HttpService:GenerateGUID(false)
+		d.pieces[guid] = piece
+		setOcc(plr, guid)
+		spawnAny(plr, guid)
+		sync(plr)
+
+	elseif act == "exchange" then
+		local n = tonumber(a)
+		if not n then return end
+		n = math.clamp(math.floor(n), 1, 100)
+		local cost = n * currentRate
+		if d.gold < cost then return toast(plr, "ทองไม่พอ (ต้องใช้ " .. cost .. ")") end
+		d.gold -= cost
+		d.gems += n
+		toast(plr, "แลกได้ " .. n .. " 💎")
+		sync(plr)
+
+	elseif act == "buy" then
+		if a == "staff" then
+			if d.staff >= Config.MaxStaff then return toast(plr, "พนักงานเต็มแล้ว") end
+			local cost = Config.StaffBaseCost * 2 ^ d.staff
+			if d.gold < cost then return toast(plr, "ทองไม่พอ") end
+			d.gold -= cost
+			d.staff += 1
+			toast(plr, "จ้างพนักงานแล้ว!")
+		elseif a == "boost" then
+			if d.gems < Config.BoostGems then return toast(plr, "เพชรไม่พอ") end
+			d.gems -= Config.BoostGems
+			d.boostEnd = math.max(os.time(), d.boostEnd) + Config.BoostSeconds
+			toast(plr, "เปิดบูสต์ x2 แล้ว!")
+		end
+		sync(plr)
+
+	elseif act == "tp" then
+		if a == "home" then
+			local i = d.plots[1]
+			if i and PlotPart[i] then
+				tpTo(plr, PlotPart[i].Position + Vector3.new(0, 0.5, 0))
+			end
+		elseif a == "hub" then
+			local spawnLocation = workspace:FindFirstChildOfClass("SpawnLocation")
+			if spawnLocation then
+				tpTo(plr, spawnLocation.Position)
+			end
+		end
+
+	elseif act == "selectplot" then
+		local n = tonumber(a)
+		if n and table.find(d.plots, n) then
+			Sync:FireClient(plr, "plotselect", n)
+		end
+	end
+end)
+
+-- Persist player data. Serialize concurrent saves and retry transient failures.
+local function save(plr)
+	while saveBusy[plr] do
+		task.wait(0.1)
+	end
+
+	local d = Data[plr]
+	if not d or d.failed then return false end
+
+	saveBusy[plr] = true
+	local payload = {
+		gold = d.gold,
+		gems = d.gems,
+		staff = d.staff,
+		boostEnd = d.boostEnd,
+		pieces = d.pieces,
+		plots = d.plots,
+	}
+
+	local ok, err
+	for attempt = 1, 3 do
+		ok, err = pcall(function()
+			store:SetAsync("p_" .. plr.UserId, payload)
+		end)
+		if ok then break end
+		warn(("[Motella] Save failed for %s (attempt %d/3): %s")
+			:format(plr.Name, attempt, tostring(err)))
+		if attempt < 3 then task.wait(attempt) end
+	end
+
+	saveBusy[plr] = nil
+	return ok
+end
+
+local function onJoin(plr)
+	pieceParts[plr] = {}
+	occ[plr] = {}
+
+	local ok, saved = pcall(function()
+		return store:GetAsync("p_" .. plr.UserId)
+	end)
+
+	-- The player may leave while GetAsync is yielding. Do not allocate a plot
+	-- or create session data for a player who is no longer connected.
+	if plr.Parent ~= Players then
+		pieceParts[plr] = nil
+		occ[plr] = nil
+		return
+	end
+
+	if not ok then
+		warn(("[Motella] Data load failed for %s: %s"):format(plr.Name, tostring(saved)))
+		pieceParts[plr] = nil
+		occ[plr] = nil
+		plr:Kick("Your data could not be loaded. Please rejoin in a moment.")
+		return
+	end
+
+	local d = typeof(saved) == "table" and saved or {
+		gold = Config.StartGold,
+		gems = Config.StartGems,
+		staff = 0,
+		boostEnd = 0,
+		pieces = {},
+		plots = {},
+	}
+
+	d.gold = tonumber(d.gold) or Config.StartGold
+	d.gems = tonumber(d.gems) or Config.StartGems
+	d.staff = tonumber(d.staff) or 0
+	d.boostEnd = tonumber(d.boostEnd) or 0
+	d.pieces = typeof(d.pieces) == "table" and d.pieces or {}
+	d.plots = typeof(d.plots) == "table" and d.plots or {}
+
+	-- Restore every saved plot. If another player claimed a saved plot while
+	-- this player's GetAsync was yielding, remap it to a free plot instead of
+	-- silently dropping the returning player's buildings.
+	local savedPlots = d.plots
+	local plotRemap = {}
+	local seenPlots = {}
+	d.plots = {}
+
+	for _, savedIndex in ipairs(savedPlots) do
+		if typeof(savedIndex) == "number"
+			and not seenPlots[savedIndex]
+			and #d.plots < Config.MaxPlotsPerPlayer then
+			seenPlots[savedIndex] = true
+
+			local targetIndex = PlotPart[savedIndex] and savedIndex or nil
+			if targetIndex and PlotOwner[targetIndex] then
+				targetIndex = nil
+			end
+
+			if not targetIndex then
+				for _, candidate in ipairs(plotIndices) do
+					if not PlotOwner[candidate] then
+						targetIndex = candidate
+						break
+					end
+				end
+			end
+
+			if targetIndex then
+				plotRemap[savedIndex] = targetIndex
+				table.insert(d.plots, targetIndex)
+				PlotOwner[targetIndex] = plr
+				updateSign(targetIndex)
+			end
+		end
+	end
+
+	if #d.plots == 0 then
+		local freePlot
+		for _, i in ipairs(plotIndices) do
+			if not PlotOwner[i] then
+				freePlot = i
+				break
+			end
+		end
+
+		if not freePlot then
+			pieceParts[plr] = nil
+			occ[plr] = nil
+			plr:Kick("The server is full. Please try another server.")
+			return
+		end
+
+		table.insert(d.plots, freePlot)
+		PlotOwner[freePlot] = plr
+		updateSign(freePlot)
+	end
+
+	for _, i in ipairs(d.plots) do
+		occ[plr][i] = {}
+	end
+
+	Data[plr] = d
+
+	for guid, piece in pairs(d.pieces) do
+		local mappedPlot = typeof(piece) == "table" and plotRemap[piece.plot] or nil
+		if typeof(piece) == "table" and getDef(piece.id) and mappedPlot then
+			piece.plot = mappedPlot
+			setOcc(plr, guid)
+			spawnAny(plr, guid)
+		else
+			d.pieces[guid] = nil
+		end
+	end
+
+	sync(plr)
+end
+
+local function onLeave(plr)
+	save(plr)
+
+	for _, i in ipairs(Data[plr] and Data[plr].plots or {}) do
+		PlotOwner[i] = nil
+		PieceFolder[i]:ClearAllChildren()
+		updateSign(i)
+	end
+
+	if Data[plr] then
+		for guid in pairs(Data[plr].pieces) do
+			if pieceParts[plr][guid] then
+				pieceParts[plr][guid]:Destroy()
+			end
+		end
+	end
+
+	Data[plr] = nil
+	pieceParts[plr] = nil
+	occ[plr] = nil
+	saveBusy[plr] = nil
+end
+
+Players.PlayerAdded:Connect(onJoin)
+Players.PlayerRemoving:Connect(onLeave)
+
+for _, plr in ipairs(Players:GetPlayers()) do
+	task.spawn(onJoin, plr)
+end
+
+game:BindToClose(function()
+	local pending = 0
+	for _, plr in ipairs(Players:GetPlayers()) do
+		pending += 1
+		task.spawn(function()
+			save(plr)
+			pending -= 1
+		end)
+	end
+
+	local deadline = os.clock() + 25
+	while pending > 0 and os.clock() < deadline do
+		task.wait(0.1)
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(Config.IncomeTick)
+		for plr, d in pairs(Data) do
+			d.gold += calcIncome(plr) * Config.IncomeTick
+			sync(plr)
+		end
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(Config.RateChangeEvery)
+		currentRate = math.clamp(
+			currentRate + math.random(-12, 12) * 10,
+			Config.RateMin,
+			Config.RateMax
+		)
+		for plr in pairs(Data) do
+			sync(plr)
+		end
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(60)
+		for plr in pairs(Data) do
+			save(plr)
+		end
+	end
+end)

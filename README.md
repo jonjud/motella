@@ -5,11 +5,35 @@ Motella is a Roblox building and property management game focused on creating, o
 ## Project Goals
 
 - Build realistic, fully walkable buildings with functional interiors.
-- Allow players to purchase and expand their land.
-- Create a connected world with roads and shared spaces.
-- Introduce vehicles and transportation.
+- Let players purchase and expand their land.
+- Connect plots through roads and shared spaces.
+- Add vehicles and transportation.
 - Provide building and customization tools.
 - Maintain a scalable and optimized multiplayer experience.
+
+## Repository Structure
+
+```text
+Motella/
+├── README.md
+├── motella-xml.rbxlx
+└── src/
+    ├── Config.lua
+    ├── Style.lua
+    ├── HotelServer.server.lua
+    ├── HotelClient.client.lua
+    └── MotelAtmosphere.server.lua
+```
+
+## Development
+
+The project is developed with Roblox Studio and Luau.
+
+- `motella-xml.rbxlx` is the current Roblox place file. Open it with Roblox Studio.
+- `src/` contains the exported Luau scripts for review and version control.
+- The source scripts map to Roblox services as described in [src/README.md](src/README.md).
+
+When changing a script in `src/`, apply the corresponding change to the matching Script, LocalScript, or ModuleScript in Roblox Studio before publishing an updated place file. The source files are not automatically synchronized into the `.rbxlx` file.
 
 ## Planned Features
 
@@ -19,21 +43,6 @@ Motella is a Roblox building and property management game focused on creating, o
 - [ ] Expanded land ownership
 - [ ] Vehicle and transportation system
 - [ ] Improved world streaming and optimization
-
-## Project Structure
-
-```text
-Motella/
-├── README.md
-└── place/
-    └── Motella.rbxlx
-```
-
-## Development
-
-This project is developed using Roblox Studio and Luau.
-
-The `.rbxlx` file contains the Roblox place in XML format and can be opened and edited using Roblox Studio.
 
 ## Project Status
 
