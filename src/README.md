@@ -62,4 +62,4 @@ GitHub Actions runs `.github/workflows/luau-syntax.yml` on pull requests and pus
 
 ## Build Interaction Proximity
 
-The server now requires the character's `HumanoidRootPart` to be near the target owned plot before placing, upgrading, or removing pieces. The allowed horizontal radius is based on the plot's half-diagonal plus a small margin, so a player can build across their own plot but cannot remotely manipulate a distant owned plot from another location.
+The server now requires the character's `HumanoidRootPart` to be near the target owned plot before placing pieces. The allowed horizontal radius is based on the plot's half-diagonal plus a small margin, so a player can build across their own plot but cannot build remotely from another location. Upgrades and removals additionally require the player to be within 32 studs of the selected building.
