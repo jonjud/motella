@@ -59,3 +59,7 @@ The room shell intentionally has no roof so players and builders can see into th
 ## Automated Validation
 
 GitHub Actions runs `.github/workflows/luau-syntax.yml` on pull requests and pushes to `main`. It downloads the pinned Luau 0.749 compiler, verifies the release archive SHA-256, and compiles every `src/*.lua` file. This checks syntax; Roblox Studio runtime and multiplayer behavior still require in-Studio testing.
+
+## Build Interaction Proximity
+
+The server now requires the character's `HumanoidRootPart` to be near the target owned plot before placing pieces. The allowed horizontal radius is based on the plot's half-diagonal plus a small margin, so a player can build across their own plot but cannot build remotely from another location. Upgrades and removals additionally require the player to be within 32 studs of the selected building.
