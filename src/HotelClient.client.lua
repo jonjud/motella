@@ -17,6 +17,7 @@ local state = { gold = 0, gems = 0, income = 0, stars = 0, rooms = 0, staff = 0,
 local boostAt = 0
 local mode = nil
 local rotation = 0
+local level = 0
 
 local function fmt(n)
 	local s = tostring(math.floor(n))
@@ -71,7 +72,7 @@ local function updateHint()
 		return
 	end
 	hint.Visible = true
-	hint.Text = mode and ("แตะพื้นที่ดินของคุณเพื่อวางห้อง • หมุน " .. (rotation * 90) .. "°") or "เริ่มต้น: เลือกห้องจากแถบด้านล่างก่อน"
+	hint.Text = mode and ("แตะเพื่อวาง • ชั้น " .. (level + 1) .. " • หมุน " .. (rotation * 90) .. "°") or "เริ่มต้น: เลือกสิ่งปลูกสร้างจากแถบด้านล่างก่อน"
 end
 
 local function refresh()
@@ -118,9 +119,30 @@ for _, id in ipairs(Config.Order) do
 	local def = Config.Rooms[id]
 	addModeButton(id, def.Name .. "\n" .. def.Cost .. (def.Currency == "gems" and "💎" or GOLD))
 end
-addModeButton("upgrade", "⬆ อัปเกรด\n(แตะห้อง)")
+
+local pieceIds = {}
+for id in pairs(Config.Pieces) do
+	table.insert(pieceIds, id)
+end
+table.sort(pieceIds)
+for _, id in ipairs(pieceIds) do
+	local def = Config.Pieces[id]
+	addModeButton(id, def.Name .. "\n" .. def.Cost .. (def.Currency == "gems" and "💎" or GOLD))
+end
+
+addModeButton("upgrade", "⬆ อัปเกรด\n(แตะชิ้นส่วน)")
 addModeButton("remove", "🗑 รื้อ\n(คืน 50%)")
+
 local rotateButton
+local floorButton
+local function cycleFloor(delta)
+	level = (level + delta) % Config.MaxFloors
+	if floorButton then
+		floorButton.Text = "↥ ชั้น " .. (level + 1)
+	end
+	updateHint()
+end
+
 order += 1
 rotateButton = button(bar, "↻ หมุน 0°", UDim2.fromOffset(96, 60), UDim2.new(), function()
 	rotation = (rotation + 1) % 4
@@ -128,6 +150,12 @@ rotateButton = button(bar, "↻ หมุน 0°", UDim2.fromOffset(96, 60), UDi
 	updateHint()
 end)
 rotateButton.LayoutOrder = order
+
+order += 1
+floorButton = button(bar, "↥ ชั้น 1", UDim2.fromOffset(96, 60), UDim2.new(), function()
+	cycleFloor(1)
+end)
+floorButton.LayoutOrder = order
 
 button(gui, "🏨 โรงแรมฉัน", UDim2.fromOffset(120, 36), UDim2.new(1, -130, 0, 10), function()
 	Action:FireServer("tp", "home")
@@ -260,7 +288,7 @@ local function doTap(ray)
 	if not mode then return end
 	local res = castFromRay(ray)
 	if res then
-		Action:FireServer("tap", mode, res.Position, rotation)
+		Action:FireServer("tap", mode, res.Position, rotation, level)
 	end
 end
 
@@ -275,6 +303,12 @@ UIS.InputBegan:Connect(function(input, processed)
 		rotation = (rotation + 1) % 4
 		rotateButton.Text = "↻ หมุน " .. (rotation * 90) .. "°"
 		updateHint()
+		return
+	elseif input.KeyCode == Enum.KeyCode.PageUp then
+		cycleFloor(1)
+		return
+	elseif input.KeyCode == Enum.KeyCode.PageDown then
+		cycleFloor(-1)
 		return
 	end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -307,18 +341,34 @@ RunService.RenderStepped:Connect(function()
 		return
 	end
 
-	local def = Config.Rooms[mode]
+	local def = Config.Rooms[mode] or Config.Pieces[mode]
+	local footprint = def and def.Footprint or Vector2.new(1, 1)
+	local footprintX, footprintZ = footprint.X, footprint.Y
+	if rotation % 2 == 1 then
+		footprintX, footprintZ = footprintZ, footprintX
+	end
 	local h = def and def.Height or 0.4
-	if def then
+	if def and def.Color then
 		ghost.Color = def.Color
 	elseif mode == "upgrade" then
 		ghost.Color = Color3.fromRGB(255, 220, 60)
-	else
+	elseif mode == "remove" then
 		ghost.Color = Color3.fromRGB(255, 80, 80)
+	else
+		ghost.Color = Color3.fromRGB(80, 190, 220)
 	end
-	ghost.Size = Vector3.new(C - 1, h, C - 1)
+	ghost.Size = Vector3.new(
+		math.max(0.2, footprintX * C - 0.4),
+		h,
+		math.max(0.2, footprintZ * C - 0.4)
+	)
 	local top = plotPart.Position.Y + plotPart.Size.Y / 2
-	ghost.Position = Vector3.new(origin.X + (x + 0.5) * C, top + h / 2, origin.Z + (z + 0.5) * C)
+	local ghostCenter = Vector3.new(
+		origin.X + (x + footprintX / 2) * C,
+		top + level * Config.FloorHeight + h / 2,
+		origin.Z + (z + footprintZ / 2) * C
+	)
+	ghost.CFrame = CFrame.new(ghostCenter) * CFrame.Angles(0, rotation * math.pi / 2, 0)
 	ghost.Parent = workspace
 end)
 
