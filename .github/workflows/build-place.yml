@@ -1,0 +1,35 @@
+name: Build Synced Place
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-place:
+    name: Build Roblox XML place
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Embed canonical Luau sources
+        run: python tools/sync_place_sources.py --input motella-xml.rbxlx --output build/Motella.rbxlx
+
+      - name: Upload synced Roblox place
+        uses: actions/upload-artifact@v4
+        with:
+          name: Motella-Place
+          path: build/Motella.rbxlx
+          if-no-files-found: error
+          retention-days: 14
