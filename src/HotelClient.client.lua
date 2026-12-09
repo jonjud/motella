@@ -16,6 +16,7 @@ local PLOT = C * G
 local state = { gold = 0, gems = 0, income = 0, stars = 0, rooms = 0, staff = 0, rate = Config.RateStart }
 local boostAt = 0
 local mode = nil
+local rotation = 0
 
 local function fmt(n)
 	local s = tostring(math.floor(n))
@@ -70,7 +71,7 @@ local function updateHint()
 		return
 	end
 	hint.Visible = true
-	hint.Text = mode and "แตะพื้นที่ดินของคุณเพื่อวางห้อง" or "เริ่มต้น: เลือกห้องจากแถบด้านล่างก่อน"
+	hint.Text = mode and ("แตะพื้นที่ดินของคุณเพื่อวางห้อง • หมุน " .. (rotation * 90) .. "°") or "เริ่มต้น: เลือกห้องจากแถบด้านล่างก่อน"
 end
 
 local function refresh()
@@ -119,6 +120,14 @@ for _, id in ipairs(Config.Order) do
 end
 addModeButton("upgrade", "⬆ อัปเกรด\n(แตะห้อง)")
 addModeButton("remove", "🗑 รื้อ\n(คืน 50%)")
+local rotateButton
+order += 1
+rotateButton = button(bar, "↻ หมุน 0°", UDim2.fromOffset(96, 60), UDim2.new(), function()
+	rotation = (rotation + 1) % 4
+	rotateButton.Text = "↻ หมุน " .. (rotation * 90) .. "°"
+	updateHint()
+end)
+rotateButton.LayoutOrder = order
 
 button(gui, "🏨 โรงแรมฉัน", UDim2.fromOffset(120, 36), UDim2.new(1, -130, 0, 10), function()
 	Action:FireServer("tp", "home")
@@ -251,7 +260,7 @@ local function doTap(ray)
 	if not mode then return end
 	local res = castFromRay(ray)
 	if res then
-		Action:FireServer("tap", mode, res.Position)
+		Action:FireServer("tap", mode, res.Position, rotation)
 	end
 end
 
@@ -262,6 +271,12 @@ end)
 
 UIS.InputBegan:Connect(function(input, processed)
 	if processed then return end
+	if input.KeyCode == Enum.KeyCode.R then
+		rotation = (rotation + 1) % 4
+		rotateButton.Text = "↻ หมุน " .. (rotation * 90) .. "°"
+		updateHint()
+		return
+	end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
 		local loc = UIS:GetMouseLocation()
 		doTap(workspace.CurrentCamera:ViewportPointToRay(loc.X, loc.Y))
