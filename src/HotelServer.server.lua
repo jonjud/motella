@@ -587,6 +587,14 @@ local function onJoin(plr)
 		return store:GetAsync("p_" .. plr.UserId)
 	end)
 
+	-- The player may leave while GetAsync is yielding. Do not allocate a plot
+	-- or create session data for a player who is no longer connected.
+	if plr.Parent ~= Players then
+		pieceParts[plr] = nil
+		occ[plr] = nil
+		return
+	end
+
 	if not ok then
 		warn(("[Motella] Data load failed for %s: %s"):format(plr.Name, tostring(saved)))
 		pieceParts[plr] = nil
