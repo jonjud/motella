@@ -5,6 +5,9 @@ local HttpService = game:GetService("HttpService")
 local Config = require(RS:WaitForChild("Config"))
 
 local store = DSS:GetDataStore("HotelStarter_v2")
+local sessionStore = DSS:GetDataStore("HotelSessionLocks_v1")
+local SESSION_TTL = 180
+local serverSessionId = game.JobId ~= "" and game.JobId or HttpService:GenerateGUID(false)
 local C, G = Config.CellSize, Config.GridSize
 local FH = Config.FloorHeight
 local MF = Config.MaxFloors
@@ -31,6 +34,101 @@ local occ = {}
 local currentRate = Config.RateStart
 local plotIndices = {}
 local saveBusy = {}
+local sessionState = {}
+local actionBuckets = {}
+
+local ACTION_BUCKET_CAPACITY = 14
+local ACTION_REFILL_PER_SECOND = 8
+
+local function sessionKey(plr)
+	return "u_" .. plr.UserId
+end
+
+local function acquireSession(plr)
+	local now = os.time()
+	local ok, lock = pcall(function()
+		return sessionStore:UpdateAsync(sessionKey(plr), function(current)
+			local expiresAt = typeof(current) == "table" and tonumber(current.expiresAt) or nil
+			if expiresAt and expiresAt > now and current.sessionId ~= serverSessionId then
+				return current
+			end
+			return {
+				sessionId = serverSessionId,
+				expiresAt = now + SESSION_TTL,
+			}
+		end)
+	end)
+
+	if not ok then
+		return false, "session lock storage unavailable"
+	end
+	if typeof(lock) ~= "table" or lock.sessionId ~= serverSessionId then
+		return false, "player already has an active session"
+	end
+
+	sessionState[plr] = true
+	return true
+end
+
+local function renewSession(plr)
+	if not sessionState[plr] then return false end
+	local now = os.time()
+	local ok, lock = pcall(function()
+		return sessionStore:UpdateAsync(sessionKey(plr), function(current)
+			if typeof(current) == "table" and current.sessionId == serverSessionId then
+				return {
+					sessionId = serverSessionId,
+					expiresAt = now + SESSION_TTL,
+				}
+			end
+			return current
+		end)
+	end)
+
+	if not ok then return false end
+	if typeof(lock) ~= "table" or lock.sessionId ~= serverSessionId then
+		sessionState[plr] = nil
+		return false
+	end
+	return true
+end
+
+local function releaseSession(plr)
+	if not sessionState[plr] then return end
+	pcall(function()
+		sessionStore:UpdateAsync(sessionKey(plr), function(current)
+			if typeof(current) == "table" and current.sessionId == serverSessionId then
+				return { sessionId = "", expiresAt = 0 }
+			end
+			return current
+		end)
+	end)
+	sessionState[plr] = nil
+end
+
+local function allowAction(plr)
+	local now = os.clock()
+	local bucket = actionBuckets[plr]
+	if not bucket then
+		bucket = { tokens = ACTION_BUCKET_CAPACITY, updatedAt = now }
+		actionBuckets[plr] = bucket
+	end
+
+	local elapsed = math.max(0, now - bucket.updatedAt)
+	bucket.tokens = math.min(
+		ACTION_BUCKET_CAPACITY,
+		bucket.tokens + elapsed * ACTION_REFILL_PER_SECOND
+	)
+	bucket.updatedAt = now
+
+	if bucket.tokens < 1 then return false end
+	bucket.tokens -= 1
+	return true
+end
+
+local function isFiniteNumber(value)
+	return value == value and value > -math.huge and value < math.huge
+end
 
 local buyPlot
 local toast
@@ -587,9 +685,11 @@ end
 Action.OnServerEvent:Connect(function(plr, act, a, b, rot, level)
 	local d = Data[plr]
 	if not d or typeof(act) ~= "string" then return end
+	if not allowAction(plr) then return end
 
 	if act == "tap" then
 		if typeof(a) ~= "string" or typeof(b) ~= "Vector3" then return end
+		if not isFiniteNumber(b.X) or not isFiniteNumber(b.Y) or not isFiniteNumber(b.Z) then return end
 		local pos = b
 
 		if a == "upgrade" or a == "remove" then
@@ -772,6 +872,15 @@ local function save(plr)
 	if not d or d.failed then return false end
 
 	saveBusy[plr] = true
+	if not renewSession(plr) then
+		saveBusy[plr] = nil
+		warn(("[Motella] Refusing to save %s because its session lock is no longer valid."):format(plr.Name))
+		if plr.Parent == Players then
+			plr:Kick("Your data session expired. Please rejoin.")
+		end
+		return false
+	end
+
 	local payload = {
 		gold = d.gold,
 		gems = d.gems,
@@ -801,6 +910,17 @@ local function onJoin(plr)
 	pieceParts[plr] = {}
 	occ[plr] = {}
 
+	local locked, lockError = acquireSession(plr)
+	if not locked then
+		warn(("[Motella] Session lock refused for %s: %s"):format(plr.Name, tostring(lockError)))
+		pieceParts[plr] = nil
+		occ[plr] = nil
+		if plr.Parent == Players then
+			plr:Kick("Your data is already active in another server. Please try again shortly.")
+		end
+		return
+	end
+
 	local ok, saved = pcall(function()
 		return store:GetAsync("p_" .. plr.UserId)
 	end)
@@ -808,6 +928,7 @@ local function onJoin(plr)
 	-- The player may leave while GetAsync is yielding. Do not allocate a plot
 	-- or create session data for a player who is no longer connected.
 	if plr.Parent ~= Players then
+		releaseSession(plr)
 		pieceParts[plr] = nil
 		occ[plr] = nil
 		return
@@ -815,6 +936,7 @@ local function onJoin(plr)
 
 	if not ok then
 		warn(("[Motella] Data load failed for %s: %s"):format(plr.Name, tostring(saved)))
+		releaseSession(plr)
 		pieceParts[plr] = nil
 		occ[plr] = nil
 		plr:Kick("Your data could not be loaded. Please rejoin in a moment.")
@@ -885,6 +1007,7 @@ local function onJoin(plr)
 		end
 
 		if not freePlot then
+			releaseSession(plr)
 			pieceParts[plr] = nil
 			occ[plr] = nil
 			plr:Kick("The server is full. Please try another server.")
@@ -926,7 +1049,11 @@ local function onJoin(plr)
 end
 
 local function onLeave(plr)
-	save(plr)
+	local saved = save(plr)
+	if saved or not Data[plr] then
+		releaseSession(plr)
+	end
+	actionBuckets[plr] = nil
 
 	for _, i in ipairs(Data[plr] and Data[plr].plots or {}) do
 		PlotOwner[i] = nil
@@ -960,7 +1087,9 @@ game:BindToClose(function()
 	for _, plr in ipairs(Players:GetPlayers()) do
 		pending += 1
 		task.spawn(function()
-			save(plr)
+			if save(plr) then
+				releaseSession(plr)
+			end
 			pending -= 1
 		end)
 	end
