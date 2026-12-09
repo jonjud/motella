@@ -15,6 +15,10 @@ Motella is a Roblox building and property management game focused on creating, o
 
 ```text
 Motella/
+├── .github/
+│   └── workflows/
+├── tools/
+│   └── sync_place_sources.py
 ├── README.md
 ├── motella-xml.rbxlx
 └── src/
@@ -29,18 +33,29 @@ Motella/
 
 The project is developed with Roblox Studio and Luau.
 
-- `motella-xml.rbxlx` is the current Roblox place file. Open it with Roblox Studio.
-- `src/` contains the exported Luau scripts for review and version control.
+- `motella-xml.rbxlx` is the baseline Roblox place file.
+- `src/` contains the canonical Luau scripts for review and version control.
+- `tools/sync_place_sources.py` embeds the canonical source files into a copy of the Roblox place file.
 - The source scripts map to Roblox services as described in [src/README.md](src/README.md).
 
-When changing a script in `src/`, apply the corresponding change to the matching Script, LocalScript, or ModuleScript in Roblox Studio before publishing an updated place file. The source files are not automatically synchronized into the `.rbxlx` file.
+### Build the latest Roblox place
+
+Run locally:
+
+```bash
+python tools/sync_place_sources.py --input motella-xml.rbxlx --output build/Motella.rbxlx
+```
+
+GitHub Actions also runs **Build Synced Place** on pull requests and pushes to `main`. Download the `Motella-Place` artifact from the workflow run to open the latest synchronized `.rbxlx` in Roblox Studio.
+
+The **Luau Syntax** workflow compiles every source file using a pinned Luau compiler.
 
 ## Planned Features
 
 - [x] Basic land and plot system
 - [x] Building and customization foundation
-- [ ] Walkable building interiors
-- [ ] Expanded land ownership
+- [x] Walkable building interiors
+- [x] Multiple plots per player
 - [ ] Vehicle and transportation system
 - [ ] Improved world streaming and optimization
 
