@@ -31,3 +31,10 @@ Room-type pieces are generated as Models containing separate anchored parts:
 - Garden pieces use a low garden floor and planter shrubs instead of enclosing walls.
 
 The room shell intentionally has no roof so players and builders can see into the interior while testing. All generated parts carry the owning piece ID and level attributes.
+
+## Plot Selection and Rotation
+
+- The currently selected owned plot is stored as `activePlot` and saved with player data.
+- Returning players keep their selected plot after rejoining. If a saved plot has been claimed during a delayed data load, the plot restoration logic remaps the player's saved buildings to the replacement plot.
+- Players can rotate new room and asset placements in 90-degree steps with the `R` key or the on-screen rotate button.
+- Rotation is validated on the server and persisted with each placed piece.
