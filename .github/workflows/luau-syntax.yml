@@ -1,0 +1,45 @@
+name: Luau Syntax
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    name: Compile Luau sources
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download pinned Luau compiler
+        shell: bash
+        run: |
+          curl --fail --location --silent --show-error \
+            https://github.com/luau-lang/luau/releases/download/0.749/luau-ubuntu.zip \
+            --output "$RUNNER_TEMP/luau.zip"
+          echo "f568cabf32f3ab69ce164de023cc0a089027092395b03ac66ec7093570f11bc4  $RUNNER_TEMP/luau.zip" \
+            | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/luau"
+          unzip -q "$RUNNER_TEMP/luau.zip" -d "$RUNNER_TEMP/luau"
+
+      - name: Compile every source file
+        shell: bash
+        run: |
+          compiler="$(find "$RUNNER_TEMP/luau" -type f -name 'luau-compile' -print -quit)"
+          if [ -z "$compiler" ]; then
+            echo "luau-compile was not found in the pinned release archive."
+            find "$RUNNER_TEMP/luau" -maxdepth 3 -type f -print
+            exit 1
+          fi
+          chmod +x "$compiler"
+          for source in src/*.lua; do
+            echo "Compiling $source"
+            "$compiler" "$source" >/dev/null
+          done
