@@ -1052,6 +1052,10 @@ local function onLeave(plr)
 	local saved = save(plr)
 	if saved or not Data[plr] then
 		releaseSession(plr)
+	else
+		-- Keep the datastore lease until expiry after a failed save, but do not
+		-- retain the departed Player instance in this server's memory.
+		sessionState[plr] = nil
 	end
 	actionBuckets[plr] = nil
 
