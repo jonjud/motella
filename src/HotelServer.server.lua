@@ -619,21 +619,40 @@ local function onJoin(plr)
 	d.pieces = typeof(d.pieces) == "table" and d.pieces or {}
 	d.plots = typeof(d.plots) == "table" and d.plots or {}
 
-	-- Restore owned plots first. No yielding occurs between checking and reserving
-	-- a plot, so simultaneous joins cannot claim the same free plot.
-	local restored = {}
-	for _, i in ipairs(d.plots) do
-		if PlotPart[i] and not PlotOwner[i] and not restored[i] then
-			restored[i] = true
-		end
-	end
-
+	-- Restore every saved plot. If another player claimed a saved plot while
+	-- this player's GetAsync was yielding, remap it to a free plot instead of
+	-- silently dropping the returning player's buildings.
+	local savedPlots = d.plots
+	local plotRemap = {}
+	local seenPlots = {}
 	d.plots = {}
-	for _, i in ipairs(plotIndices) do
-		if restored[i] then
-			table.insert(d.plots, i)
-			PlotOwner[i] = plr
-			updateSign(i)
+
+	for _, savedIndex in ipairs(savedPlots) do
+		if typeof(savedIndex) == "number"
+			and not seenPlots[savedIndex]
+			and #d.plots < Config.MaxPlotsPerPlayer then
+			seenPlots[savedIndex] = true
+
+			local targetIndex = PlotPart[savedIndex] and savedIndex or nil
+			if targetIndex and PlotOwner[targetIndex] then
+				targetIndex = nil
+			end
+
+			if not targetIndex then
+				for _, candidate in ipairs(plotIndices) do
+					if not PlotOwner[candidate] then
+						targetIndex = candidate
+						break
+					end
+				end
+			end
+
+			if targetIndex then
+				plotRemap[savedIndex] = targetIndex
+				table.insert(d.plots, targetIndex)
+				PlotOwner[targetIndex] = plr
+				updateSign(targetIndex)
+			end
 		end
 	end
 
@@ -665,9 +684,9 @@ local function onJoin(plr)
 	Data[plr] = d
 
 	for guid, piece in pairs(d.pieces) do
-		if typeof(piece) == "table"
-			and getDef(piece.id)
-			and table.find(d.plots, piece.plot) then
+		local mappedPlot = typeof(piece) == "table" and plotRemap[piece.plot] or nil
+		if typeof(piece) == "table" and getDef(piece.id) and mappedPlot then
+			piece.plot = mappedPlot
 			setOcc(plr, guid)
 			spawnAny(plr, guid)
 		else
